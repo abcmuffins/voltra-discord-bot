@@ -1,0 +1,7 @@
+const base='https://external-api.kalshi.com/trade-api/v2';
+export async function get(path,params={},fetcher=fetch){const u=new URL(base+path);for(const [k,v] of Object.entries(params))if(v!=null)u.searchParams.set(k,v);const r=await fetcher(u,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`Kalshi HTTP ${r.status}`);return r.json()}
+export async function market(t){if(!/^[A-Z0-9_-]+$/i.test(t))throw Error('Invalid ticker');return (await get('/markets/'+encodeURIComponent(t))).market}
+export async function round(){const {markets}=await get('/markets',{series_ticker:'KXBTC15M',status:'open',limit:100});const now=Date.now();const m=markets.filter(m=>Date.parse(m.open_time)<=now&&Date.parse(m.close_time)>now).sort((a,b)=>Date.parse(a.close_time)-Date.parse(b.close_time))[0];if(!m)throw Error('No current BTC round');return m}
+export function price(t,side){const d=t[side+'_price_dollars'];const c=t[side+'_price'];return d!=null?Number(d)*100:c!=null?Number(c):NaN}
+export async function scalpHit(c,fetcher=fetch){let cursor;do{const p=await get('/markets/trades',{ticker:c.market,min_ts:Math.floor(c.created/1000),max_ts:Math.floor(c.close/1000),limit:1000,cursor},fetcher);for(const t of p.trades??[]){const at=Date.parse(t.created_time);if(at>c.created&&at<=c.close&&price(t,c.direction)>=c.target)return true}cursor=p.cursor}while(cursor);return false}
+export async function search(series){if(!/^[A-Z0-9_-]+$/i.test(series))throw Error('Provide a Kalshi series ticker');return (await get('/markets',{series_ticker:series,status:'open',limit:100})).markets}
