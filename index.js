@@ -19,7 +19,7 @@ const admin=m=>m.permissions.has(P.Administrator),mod=m=>admin(m)||m.permissions
 const voice=m=>['1581818559682715658','1583254949641457684','1581818573607932007'].includes(m.voice.channelId);
 const activity='1581818542989508800';
 const authorized=m=>caller(m)||poly(m)||reader(m);
-const eligible=(m,x)=>authorized(m)&&!!x?.verified&&!x.recheck;
+const eligible=(m,x)=>authorized(m)&&!!x?.verified&&(!x.recheckDeadline||Date.now()<x.recheckDeadline);
 const day=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Phoenix',year:'numeric',month:'2-digit',day:'2-digit'}).format(t);
 const isPoly=c=>c.market.startsWith('btc-updown-5m-');
 const daily=(s,id,p)=>s.calls.filter(c=>c.user===id&&c.kind==='end'&&!c.practice&&isPoly(c)===p&&day(c.created)===day(Date.now())).length;
