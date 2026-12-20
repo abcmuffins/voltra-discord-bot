@@ -1,0 +1,18 @@
+import sharp from 'sharp';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+export async function callCard(c,{name='Caller',count=0,goal=15,now=Date.now()}={}){
+ const poly=c.market.startsWith('btc-updown-5m-'),up=c.direction==='yes',color=up?'#65e58a':'#ff7789',locked=c.revisions||now>=c.close-(poly?90000:180000),status=c.status==='won'?(c.kind==='scalp'?'TARGET REACHED':'CORRECT CALL'):c.status==='lost'?'INCORRECT CALL':c.status==='missed'?'TARGET MISSED':locked?'FINAL CALL LOCKED':'AWAITING FINAL LOCK';
+ const fmt=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).format(t);
+ const price=c.strike!=null&&Number.isFinite(Number(c.strike))?Number(c.strike).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Unavailable';
+ const txt=(x,y,v,size=26,fill='#e8e7ef',weight=400)=>`<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-weight="${weight}">${esc(v)}</text>`;
+ const rows=[['Caller',name.slice(0,32)],['Price to beat',price],['Round',`${fmt(c.close-(poly?300000:900000))} – ${fmt(c.close)} ET`],['Status',status]];
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="720" viewBox="0 0 900 720" font-family="DejaVu Sans, sans-serif"><defs><linearGradient id="h"><stop stop-color="#171326"/><stop offset="1" stop-color="#482477"/></linearGradient></defs><rect width="900" height="720" rx="18" fill="#20212b"/><rect width="9" height="720" rx="4" fill="#bc86f5"/><rect x="10" width="890" height="140" rx="12" fill="url(#h)"/>${txt(38,65,'⚡ VOLTRA',46,'#d9b3ff',700)}${txt(40,108,poly?'POLYMARKET • BTC 5M':'KALSHI • BTC 15M',28,'#ffffff',700)}<rect x="680" y="35" width="185" height="48" rx="12" fill="#68418f"/>${txt(699,67,c.status==='pending'?'LIVE CALL':'RESULT',24,'#fff',700)}<rect x="32" y="164" width="836" height="83" rx="12" fill="${up?'#193d2c':'#482631'}" stroke="${color}" stroke-width="2"/>${txt(58,220,(up?'▲ UP':'▼ DOWN')+(c.kind==='scalp'?' • TARGET '+c.target+'%':''),42,color,700)}${rows.map(([k,v],i)=>txt(44,300+i*52,k,24,'#b9b7c8')+txt(300,300+i*52,v,25,i===3?'#f0cf80':'#fff',600)).join('')}<path d="M32 488H868 M32 635H868" stroke="#454555"/>${txt(44,535,'Revisions',23,'#b9b7c8')}${txt(44,575,c.revisions?'0 available':'1 available',28,'#fff',700)}${txt(400,535,'Daily progress',23,'#b9b7c8')}${txt(400,575,`${count} / ${goal}`,28,'#fff',700)}<rect x="400" y="594" width="460" height="13" rx="6" fill="#444354"/><rect x="400" y="594" width="${460*Math.min(1,count/goal)}" height="13" rx="6" fill="#bd83f5"/>${txt(44,682,'VOLTRA • Official caller prediction',24,'#b9b7c8')}</svg>`;
+ return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+export async function dashboardCard({title,subtitle,metrics=[]}){
+ const h=metrics.length?250:154;
+ const t=(x,y,v,size,fill='#eeeaf7',weight=400)=>`<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-weight="${weight}">${esc(v)}</text>`;
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${h}" font-family="DejaVu Sans,sans-serif"><defs><linearGradient id="bg"><stop stop-color="#171326"/><stop offset="1" stop-color="#482477"/></linearGradient></defs><rect width="900" height="${h}" rx="18" fill="#20212b"/><rect width="9" height="${h}" rx="4" fill="#bc86f5"/><rect x="10" width="890" height="154" rx="12" fill="url(#bg)"/><path d="M550 154 L900 20 L900 65 L690 154Z" fill="#b884ff" opacity=".12"/>${t(36,55,'⚡ VOLTRA',42,'#d9b3ff',700)}${t(36,98,title,30,'#ffffff',700)}${t(36,132,subtitle,21,'#d5c9e9')}${metrics.map(([label,value],i)=>{const x=36+i*290;return t(x,187,label,20,'#b9b7c8')+t(x,224,value,30,'#ffffff',700)}).join('')}</svg>`;
+ return sharp(Buffer.from(svg)).png().toBuffer();
+}
