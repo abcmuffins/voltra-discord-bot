@@ -147,5 +147,23 @@ client.on(Events.GuildMemberAdd,async m=>{let s=db.guild(m.guild.id);audit(s,'jo
 let busy=false;setInterval(async()=>{if(busy)return;busy=true;try{for(let g of client.guilds.cache.values()){let s=db.guild(g.id);for(let [id,x] of Object.entries(s.sessions)){let m=await g.members.fetch(id).catch(()=>null);if(!m||!authorized(m)){delete s.sessions[id];audit(s,'session ended',id,'inactivity or voice/check-in')}}for(let [id,end] of Object.entries(s.vip))if(end<=Date.now()){let m=await g.members.fetch(id).catch(()=>null);if(m)await m.roles.remove(s.config.viprole);delete s.vip[id];db.save()}for(let x of s.giveaways)if(!x.done&&x.end<=Date.now()){x.done=true;x.winner=x.entries.length?x.entries[randomInt(x.entries.length)]:null;db.save();await (await g.channels.fetch(x.channel)).send(x.winner?`Winner: <@${x.winner}> — ${x.prize}`:'No entries')}for(let c of s.calls.filter(c=>c.status==='pending')){try{if(c.kind==='end'&&!c.lockPosted&&Date.now()>=c.close-(isPoly(c)?90000:180000)){c.groupDirty=true;await post(g,s,c);c.lockPosted=true;db.save()}if(isPoly(c)&&Date.now()>=c.close&&!c.awaitingPosted){c.groupDirty=true;await post(g,s,c);c.awaitingPosted=true;db.save()}let mk=await (isPoly(c)?polyMarket(c.market):market(c.market));if(c.kind==='scalp'&&await scalpHit(c)){c.status='won';db.save();await post(g,s,c);continue}if((isPoly(c)||['settled','finalized'].includes(mk.status))&&settle(c,mk.result)){c.groupDirty=true;db.save();await post(g,s,c)}}catch(e){console.error('Market polling',e.message)}}for(const c of s.calls.filter(c=>c.kind==='end'&&!c.practice&&c.groupDirty)){try{await post(g,s,c)}catch(e){console.error('Group retry',e.message)}}await announceResults(g,s)}}catch(e){console.error('Maintenance',e.message)}finally{busy=false}},30000).unref();
 client.login(process.env.DISCORD_TOKEN).catch(e=>{console.error(e.message);process.exit(1)});
 
-// Publish only calls actually posted to the designated public channels.
-let syncBusy=false;setInterval(async()=>{if(syncBusy||!process.env.COMMUNITY_SYNC_SECRET||!process.env.COMMUNITY_SYNC_URL)return;syncBusy=true;try{for(const g of client.guilds.cache.values()){const s=db.guild(g.id),calls=[];for(const c of s.calls){if(c.practice||!['end','scalp'].includes(c.kind))continue;const p=isPoly(c),ch=p?'1583267814574399538':'1581818542989508800';if(!(c.kind==='end'?s.groupPosts?.[c.market]?.[c.direction]?.[ch]:c.posts?.[ch]))continue;const m=g.members.cache.get(c.user);calls.push({id:c.id,uid:c.user,name:m?.displayName||client.users.cache.get(c.user)?.username||c.user,market:c.kind==='scalp'?'scalp':p?'poly':'kalshi',direction:c.direction==='yes'?'UP':'DOWN',status:c.status,closesAt:c.close});}for(let i=0;i<calls.length;i+=100){const r=await fetch(process.env.COMMUNITY_SYNC_URL,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.COMMUNITY_SYNC_SECRET},body:JSON.stringify({calls:calls.slice(i,i+100)}),signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('HTTP '+r.status);}}}catch(e){console.error('Community sync:',e.message)}finally{syncBusy=false}},5000);
+// Sync official calls independently of Discord message rendering.
+let syncBusy=false,lastSyncLog=0;
+async function syncCommunity(){
+ if(syncBusy||!client.isReady())return;
+ const url=process.env.COMMUNITY_SYNC_URL,secret=process.env.COMMUNITY_SYNC_SECRET;
+ if(!url||!secret){if(Date.now()-lastSyncLog>60000){console.error('Community sync disabled: missing COMMUNITY_SYNC_URL or COMMUNITY_SYNC_SECRET');lastSyncLog=Date.now()}return;}
+ syncBusy=true;try{let count=0;
+ for(const g of client.guilds.cache.values()){
+ const s=db.guild(g.id),calls=[];
+ for(const c of s.calls){if(c.practice||!['end','scalp'].includes(c.kind)||!['yes','no'].includes(c.direction)||!['pending','won','lost','missed'].includes(c.status)||!Number.isFinite(c.close))continue;
+ const p=isPoly(c);if(!p&&!/^KXBTC15M-/i.test(c.market))continue;
+ const ch=p?'1583267814574399538':'1581818542989508800';
+ const published=!!(s.groupPosts?.[c.market]?.[c.direction]?.[ch]||c.posts?.[ch]);
+ const m=g.members.cache.get(c.user)||await g.members.fetch(c.user).catch(()=>null);
+ calls.push({id:c.id,uid:c.user,name:m?.displayName||client.users.cache.get(c.user)?.username||c.user,market:c.kind==='scalp'?'scalp':p?'poly':'kalshi',direction:c.direction==='yes'?'UP':'DOWN',status:c.status,closesAt:c.close,public:published});}
+ for(let i=0;i<Math.max(1,calls.length);i+=100){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({calls:calls.slice(i,i+100)}),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status+' from community endpoint');const j=await r.json();if(!j.ok)throw Error('Invalid sync acknowledgement');count+=j.accepted??calls.slice(i,i+100).length;}}
+ if(Date.now()-lastSyncLog>60000){console.log('Community sync OK: '+count+' official call records');lastSyncLog=Date.now()}
+ }catch(e){console.error('Community sync FAILED:',e.message)}finally{syncBusy=false}
+}
+setInterval(syncCommunity,5000);
