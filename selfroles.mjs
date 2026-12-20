@@ -23,12 +23,32 @@ export function selfRoles(client){
    if(!r)r=await g.roles.create({name,permissions:[],...(color?{color:color}:{}),reason:'VOLTRA cosmetic self-role panel'});
    roles.set(key,r.id);
   }
-  const embed=new EmbedBuilder().setColor(0xb58af1).setTitle('⚡ VOLTRA | Define your identity').setDescription('Your identity. Your crew. Your vibe.').setFooter({text:marker});
-  const components=[];
-  for(const group of groups){embed.addFields({name:group.title,value:group.desc+'\n'+group.items.map(([k,e,n,c,d])=>`${e} **${k==='chart'?'Chart Reader':n}**${d?' — '+d:''}`).join('\n')});components.push(new ActionRowBuilder().addComponents(group.items.map(([k,e,n])=>new ButtonBuilder().setCustomId('voltra-role:'+k).setEmoji(e).setLabel(k==='chart'?'Chart Reader':n).setStyle(ButtonStyle.Secondary))));}
-  embed.addFields({name:'Make it yours',value:'Select to equip. Select again to remove.\nVOLTRA · Different styles. One community.'});
-  let before, found; do {const page=await channel.messages.fetch({limit:100,...(before?{before}:{})});found=page.find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text===marker));if(found||page.size<100)break;before=page.last().id;}while(before);
-  const payload={embeds:[embed],components,allowedMentions:{parse:[]}}; if(found)await found.edit(payload);else await channel.send(payload); console.log('VOLTRA identity panel ready',CHANNEL);
+  // One message per category keeps each button row directly beneath its heading.
+  const markers=Array.from({length:6},(_,i)=>`VOLTRA • Identity panel v3 • ${i}`);
+  const colors=[0xe8a0cc,0x83b7dc,0xb68ae8,0xe0b878,0x9acbb2];
+  const intro=new EmbedBuilder().setColor(0xb68ae8).setTitle('⚡ V O L T R A').setDescription('**Define your identity.**\n\nYour identity. Your crew. Your vibe.\n\nPersonalize your profile by selecting the roles below.\nSelect again to remove a role.').setFooter({text:markers[0]});
+  const payloads=[{embeds:[intro],components:[],allowedMentions:{parse:[]}},...groups.map((group,i)=>{
+   const embed=new EmbedBuilder().setColor(colors[i]).setTitle(group.title)
+    .setDescription(group.desc+'\n\n'+(group.single?'*Choose one role.*':'*Choose any that fit.*'))
+    .setFooter({text:markers[i+1]});
+   const components=[new ActionRowBuilder().addComponents(group.items.map(([k,e,n])=>new ButtonBuilder().setCustomId('voltra-role:'+k).setEmoji(e).setLabel(n).setStyle(ButtonStyle.Secondary)))];
+   return {embeds:[embed],components,allowedMentions:{parse:[]}};
+  })];
+  let before;const existing=new Map();const old=[];const duplicates=[];
+  do {const page=await channel.messages.fetch({limit:100,...(before?{before}:{})});
+   for(const m of page.values())if(m.author.id===client.user.id){
+    if(m.embeds.some(e=>e.footer?.text===marker||/^VOLTRA • Identity panel v2 • [1-5]$/.test(e.footer?.text||'')))old.push(m);
+    const index=markers.findIndex(mark=>m.embeds.some(e=>e.footer?.text===mark));
+    if(index>=0){if(existing.has(index))duplicates.push(m);else existing.set(index,m);}
+   }
+   if(page.size<100)break;before=page.last().id;
+  }while(before);
+  // Rebuild incomplete/out-of-order sets; remove old panel only after new set succeeds.
+  const ordered=existing.size===payloads.length&&markers.every((_,i)=>i===0||BigInt(existing.get(i-1).id)<BigInt(existing.get(i).id));
+  if(ordered){for(let i=0;i<payloads.length;i++)await existing.get(i).edit(payloads[i]);}
+  else{const created=[];try{for(const payload of payloads)created.push(await channel.send(payload));}catch(e){for(const m of created)await m.delete().catch(()=>{});throw e;}for(const m of existing.values())await m.delete();}
+  for(const m of [...old,...duplicates])await m.delete();
+  console.log('VOLTRA identity panel ready',CHANNEL);
  }
  client.once(Events.ClientReady,()=>setup().catch(e=>console.error('VOLTRA identity setup:',e.message)));
  return async function handle(i){
