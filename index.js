@@ -57,21 +57,35 @@ async function post(g,s,c){
 async function groupPost(g,s,ticker){
  const all=s.calls.filter(c=>c.market===ticker&&c.kind==='end'&&!c.practice);if(!all.length)return;
  s.groupPosts??={};const groups=s.groupPosts[ticker]??={};const p=isPoly(all[0]);
+ const channels=new Set([p?'1583267814574399538':'1581818542989508800',s.config.vipchannel].filter(Boolean));
+ for(const id of channels){
+ const ch=await g.channels.fetch(id);
+ const recent=await ch.messages.fetch({limit:100});
+ const matching=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.content.split('\n').at(-1)===ticker&&/^\*\*(Kalshi 15M|Polymarket 5M) • (UP|DOWN) • /.test(m.content));
+ const used=new Set();
+ // Reuse the original card when all callers move to the opposite direction.
  for(const dir of ['yes','no']){
- const members=all.filter(c=>c.direction===dir),existing=groups[dir];if(!members.length&&!existing)continue;
- const records=groups[dir]??={};const sample=members[0]??all[0];
- const status=!members.length?'withdrawn':members.every(c=>c.status==='won')?'won':members.every(c=>c.status==='lost')?'lost':p&&Date.now()>=sample.close?'awaiting':'pending';
+ const members=all.filter(c=>c.direction===dir);if(!members.length)continue;
+ const other=dir==='yes'?'no':'yes';const records=groups[dir]??={};
+ let mid=records[id];
+ if(!mid)mid=matching.find(m=>m.content.startsWith(`**${p?'Polymarket 5M':'Kalshi 15M'} • ${dir==='yes'?'UP':'DOWN'} • `))?.id;
+ if(!mid&&!all.some(c=>c.direction===other)){mid=groups[other]?.[id]??matching[0]?.id;if(mid&&groups[other]?.[id]===mid)delete groups[other][id];}
+ if(!mid)mid=members.find(c=>c.posts?.[id]&&!used.has(c.posts[id])&&!Object.values(groups).some(r=>r[id]===c.posts[id]))?.posts[id];
+ const sample=members[0];const status=members.every(c=>c.status==='won')?'won':members.every(c=>c.status==='lost')?'lost':Date.now()>=sample.close?'awaiting':'pending';
  const names=await Promise.all(members.map(async c=>(await g.members.fetch(c.user).catch(()=>null))?.displayName??c.user));
  const locked=Date.now()>=sample.close-(p?90000:180000)||members.every(c=>c.revisions);
- const body=`**${p?'Polymarket 5M':'Kalshi 15M'} • ${dir==='yes'?'UP':'DOWN'} • ${status==='pending'?(locked?'LOCKED':'LIVE'):status.toUpperCase()}**\n${members.map(c=>`<@${c.user}>`).join(' ')||'All callers revised away'}\n${ticker}`;
+ const body=`**${p?'Polymarket 5M':'Kalshi 15M'} • ${dir==='yes'?'UP':'DOWN'} • ${status==='pending'?(locked?'LOCKED':'LIVE'):status.toUpperCase()}**\n${members.map(c=>`<@${c.user}>`).join(' ')}\n${ticker}`;
  const image=await groupCard({...sample,direction:dir,status},names,locked);
- for(const id of new Set([p?'1583267814574399538':'1581818542989508800',s.config.vipchannel].filter(Boolean))){
- const ch=await g.channels.fetch(id);const payload={content:body.slice(0,1900),files:[{attachment:image,name:'voltra-call.png'}],allowedMentions:{parse:[]}};
- let mid=records[id];if(!mid){const legacy=members.find(c=>c.posts?.[id]&&!Object.values(groups).some(r=>r[id]===c.posts[id]));mid=legacy?.posts[id];}
- if(mid){try{await ch.messages.edit(mid,{...payload,attachments:[]});records[id]=mid}catch(e){if(e.code!==10008)throw e;records[id]=(await ch.send(payload)).id}}else records[id]=(await ch.send(payload)).id;
- db.save();
- for(const c of all){const old=c.posts?.[id];if(old&&old!==records[id]&&!Object.values(groups).some(r=>r[id]===old)&&c.direction===dir){await ch.messages.delete(old).catch(e=>{if(e.code!==10008)throw e});delete c.posts[id];db.save()}}
+ const payload={content:body.slice(0,1900),files:[{attachment:image,name:'voltra-call.png'}],allowedMentions:{parse:[]}};
+ if(mid&&!used.has(mid)){try{await ch.messages.edit(mid,{...payload,attachments:[]});}catch(e){if(e.code!==10008)throw e;mid=(await ch.send(payload)).id;}}else mid=(await ch.send(payload)).id;
+ records[id]=mid;used.add(mid);db.save();
  }
+ // Remove only superseded bot-owned cards for this exact round.
+ const obsolete=new Set(matching.map(m=>m.id));for(const dir of ['yes','no'])if(!all.some(c=>c.direction===dir)&&groups[dir]?.[id])obsolete.add(groups[dir][id]);
+ for(const c of all)if(c.posts?.[id])obsolete.add(c.posts[id]);
+ for(const mid of obsolete)if(!used.has(mid)){const old=await ch.messages.fetch(mid).catch(e=>{if(e.code===10008)return null;throw e});if(old?.author.id===client.user.id&&old.content.includes(ticker))await old.delete().catch(e=>{if(e.code!==10008)throw e});}
+ for(const dir of ['yes','no'])if(!all.some(c=>c.direction===dir)&&groups[dir])delete groups[dir][id];
+ for(const c of all)if(c.posts?.[id]&&!used.has(c.posts[id]))delete c.posts[id];db.save();
  }
  for(const c of all)c.groupDirty=false;db.save();
 }
