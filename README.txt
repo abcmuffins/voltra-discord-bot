@@ -12,3 +12,5 @@ Release 1.2: Public read-only Kalshi API, /v round, /v markets SERIES, /v end cu
 1.5 preview: /v session args:start, /v checkin, /v cd (args: kalshi or polymarket). Text activity in configured channel can substitute for VC. Daily targets are tracked, not enforced. Shared three-session cap; no automatic private panels yet. Polymarket public Gamma lookup and resolution mapping require live validation. Existing admin UI retained. Sports command disabled. No live Discord testing performed.
 
 1.6: Components V2 caller panels; expired rounds disabled; manual refresh. Automatic posting and quota enforcement not implemented.
+
+1.7 branded broadcast: upload index.js, card.js and package.json together. Requires sharp. Public cards update on revisions, deadline polling and settlement. Live deployment not tested.
