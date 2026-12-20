@@ -20,7 +20,7 @@ export async function dashboardCard({title,subtitle,metrics=[],tiles=[],name="Me
 
 export async function groupCard(c,names,locked){
  const up=c.direction==='yes',poly=c.market.startsWith('btc-updown-5m-'),color=up?'#65e58a':'#ff7789';
- const status=({won:'CALL WON',lost:'CALL LOST',withdrawn:'WITHDRAWN'})[c.status]??(locked?'FINAL CALL LOCKED':'LIVE CALL');
+ const status=({won:'CALL WON',lost:'CALL LOST',withdrawn:'WITHDRAWN',awaiting:'AWAITING SETTLEMENT'})[c.status]??(locked?'FINAL CALL LOCKED':'LIVE CALL');
  const fmt=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).format(t);
  const price=c.strike!=null&&Number.isFinite(Number(c.strike))?Number(c.strike).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Unavailable';
  const t=(x,y,v,size=26,fill='#fff')=>`<text x="${x}" y="${y}" font-size="${size}" fill="${fill}">${esc(v)}</text>`;
