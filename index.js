@@ -151,19 +151,21 @@ client.login(process.env.DISCORD_TOKEN).catch(e=>{console.error(e.message);proce
 let syncBusy=false,lastSyncLog=0;
 async function syncCommunity(){
  if(syncBusy||!client.isReady())return;
- const url=process.env.COMMUNITY_SYNC_URL,secret=process.env.COMMUNITY_SYNC_SECRET;
+ const url=process.env.COMMUNITY_SYNC_URL||'https://voltra-backend-production.up.railway.app/api/community-sync',secret=process.env.COMMUNITY_SYNC_SECRET;
  if(!url||!secret){if(Date.now()-lastSyncLog>60000){console.error('Community sync disabled: missing COMMUNITY_SYNC_URL or COMMUNITY_SYNC_SECRET');lastSyncLog=Date.now()}return;}
  syncBusy=true;try{let count=0;
  for(const g of client.guilds.cache.values()){
- const s=db.guild(g.id),calls=[];
+ const s=db.guild(g.id),calls=[]; if(!g.members.cache.some(m=>caller(m)||poly(m)))await g.members.fetch().catch(err=>console.error('Roster fetch:',err.message));
+ const roster=[];for(const m of g.members.cache.values()){if(m.user.bot||(!caller(m)&&!poly(m)))continue;roster.push({uid:m.id,name:m.displayName,markets:[...(caller(m)?['kalshi','scalp']:[]),...(poly(m)?['poly']:[])]});}
  for(const c of s.calls){if(c.practice||!['end','scalp'].includes(c.kind)||!['yes','no'].includes(c.direction)||!['pending','won','lost','missed'].includes(c.status)||!Number.isFinite(c.close))continue;
  const p=isPoly(c);if(!p&&!/^KXBTC15M-/i.test(c.market))continue;
  const ch=p?'1583267814574399538':'1581818542989508800';
  const published=!!(s.groupPosts?.[c.market]?.[c.direction]?.[ch]||c.posts?.[ch]);
- const m=g.members.cache.get(c.user)||await g.members.fetch(c.user).catch(()=>null);
+ const m=g.members.cache.get(c.user);
  calls.push({id:c.id,uid:c.user,name:m?.displayName||client.users.cache.get(c.user)?.username||c.user,market:c.kind==='scalp'?'scalp':p?'poly':'kalshi',direction:c.direction==='yes'?'UP':'DOWN',status:c.status,closesAt:c.close,public:published});}
- for(let i=0;i<Math.max(1,calls.length);i+=100){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({calls:calls.slice(i,i+100)}),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status+' from community endpoint');const j=await r.json();if(!j.ok)throw Error('Invalid sync acknowledgement');count+=j.accepted??calls.slice(i,i+100).length;}}
- if(Date.now()-lastSyncLog>60000){console.log('Community sync OK: '+count+' official call records');lastSyncLog=Date.now()}
+ for(let i=0;i<Math.max(1,calls.length);i+=100){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({calls:calls.slice(i,i+100),roster:i===0?roster:[]}),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status+' from community endpoint');const j=await r.json();if(!j.ok)throw Error('Invalid sync acknowledgement');if(j.accepted!==calls.slice(i,i+100).length)throw Error('Backend rejected some call records: '+j.accepted+'/'+calls.slice(i,i+100).length);count+=j.accepted;}}
+ if(Date.now()-lastSyncLog>60000){console.log('Community sync OK: '+count+' official call records; guilds '+client.guilds.cache.size);lastSyncLog=Date.now()}
  }catch(e){console.error('Community sync FAILED:',e.message)}finally{syncBusy=false}
 }
+client.once(Events.ClientReady,async()=>{for(const g of client.guilds.cache.values())await g.members.fetch().catch(e=>console.error('Caller roster fetch:',e.message));await syncCommunity()});
 setInterval(syncCommunity,5000);
