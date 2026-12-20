@@ -1,18 +1,1 @@
-{
-  "name": "voltra",
-  "version": "1.0.0",
-  "type": "module",
-  "main": "index.js",
-  "scripts": {
-    "start": "node index.js",
-    "test": "node --test"
-  },
-  "dependencies": {
-    "discord.js": "^14.16.3",
-    "dotenv": "^16.4.7",
-    "sharp": "^0.34.5"
-  },
-  "engines": {
-    "node": ">=22"
-  }
-}
+{"name":"voltra-backend","version":"2.0.0","private":true,"type":"module","scripts":{"start":"node server.mjs"},"engines":{"node":">=22"},"dependencies":{"express":"^5.1.0","pg":"^8.16.0","stripe":"^18.0.0"}}
