@@ -1,3 +1,4 @@
+import {recoverHistory} from './history.mjs';
 import {notifications} from './notifications.js';
 import {callCard,dashboardCard,groupCard} from './card.js';
 import 'dotenv/config';
@@ -119,7 +120,7 @@ async function panel(g,m,platform){
  if(!Number.isFinite(close)||close<=now||!['active','open'].includes(mk.status))return v2(head,sep(),display('**Waiting for a live round**\nCalls are disabled until a current market is verified.'),nav);
  const c=s.calls.find(c=>c.user===m.id&&c.market===mk.ticker&&c.kind==='end'&&!c.practice),locked=now>=lock||!!c?.revisions;
  const x=s.sessions[m.id],ready=eligible(m,x);
- const settled=s.calls.filter(c=>c.user===m.id&&c.kind==='end'&&!c.practice&&isPoly(c)===p&&c.result),acc=k=>settled.length?Math.round(100*settled.filter(c=>c[k]===c.result).length/settled.length)+'%':'—';
+ const settled=s.calls.filter(c=>c.user===m.id&&c.kind==='end'&&!c.practice&&isPoly(c)===p&&c.result),acc=k=>{const a=settled.filter(c=>k!=='initial'||!c.initialUnknown);return a.length?Math.round(100*a.filter(c=>c[k]===c.result).length/a.length)+'%':'—'};
  const n=daily(s,m.id,p),goal=p?30:15,fill=Math.min(10,Math.floor(n/goal*10));
  const target=mk.floor_strike??mk.strike_price;const price=target!=null&&Number.isFinite(Number(target))?Number(target).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Unavailable';
  const b=(d,l,style)=>btn(id+(p?'poly':'kalshi')+'|'+d+'|'+mk.ticker,l).setStyle(style).setDisabled(!ready||locked||c?.direction===d);
@@ -160,7 +161,7 @@ async function syncCommunity(){
  for(const c of s.calls){if(c.practice||!['end','scalp'].includes(c.kind)||!['yes','no'].includes(c.direction)||!['pending','won','lost','missed'].includes(c.status)||!Number.isFinite(c.close))continue;
  const p=isPoly(c);if(!p&&!/^KXBTC15M-/i.test(c.market))continue;
  const ch=p?'1583267814574399538':'1581818542989508800';
- const published=!!(s.groupPosts?.[c.market]?.[c.direction]?.[ch]||c.posts?.[ch]);
+ const published=c.historyRecovered===true||!!(s.groupPosts?.[c.market]?.[c.direction]?.[ch]||c.posts?.[ch]);
  const m=g.members.cache.get(c.user);
  calls.push({id:c.id,uid:c.user,name:m?.displayName||client.users.cache.get(c.user)?.username||c.user,market:c.kind==='scalp'?'scalp':p?'poly':'kalshi',direction:c.direction==='yes'?'UP':'DOWN',status:c.status,closesAt:c.close,public:published});}
  for(let i=0;i<Math.max(1,calls.length);i+=100){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({calls:calls.slice(i,i+100),roster:i===0?roster:[]}),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status+' from community endpoint');const j=await r.json();if(!j.ok)throw Error('Invalid sync acknowledgement');if(j.accepted!==calls.slice(i,i+100).length)throw Error('Backend rejected some call records: '+j.accepted+'/'+calls.slice(i,i+100).length);count+=j.accepted;}}
@@ -169,3 +170,6 @@ async function syncCommunity(){
 }
 client.once(Events.ClientReady,async()=>{for(const g of client.guilds.cache.values())await g.members.fetch().catch(e=>console.error('Caller roster fetch:',e.message));await syncCommunity()});
 setInterval(syncCommunity,5000);
+
+let historyBusy=false;async function backfillHistory(){if(historyBusy||!client.isReady())return;historyBusy=true;try{for(const g of client.guilds.cache.values())try{await recoverHistory({g,s:db.guild(g.id),botId:client.user.id,market,polyMarket,save:()=>db.save()})}catch(e){console.error('History scan FAILED',g.id,e.message)}await syncCommunity()}finally{historyBusy=false}}
+client.once(Events.ClientReady,()=>{void backfillHistory()});setInterval(backfillHistory,1800000).unref();
