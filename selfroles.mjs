@@ -17,10 +17,12 @@ export function selfRoles(client){
   if(!me.permissions.has(P.ManageRoles)||!channel.permissionsFor(me)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks,P.ReadMessageHistory]))throw Error('Identity panel missing permissions');
   // Reuse only harmless, unambiguous cosmetic roles; never reuse training role.
   for(const group of groups)for(const [key,emoji,name,color] of group.items){
-   const matches=g.roles.cache.filter(r=>r.name.toLowerCase()===name.toLowerCase());
+   const displayName=`${emoji} ${name}`;
+   const matches=g.roles.cache.filter(r=>[name,displayName].some(n=>r.name.toLowerCase()===n.toLowerCase()));
    let r=matches.size===1?matches.first():null;
    if(matches.size&&!safe(r,g))throw Error(`Unsafe or ambiguous existing role: ${name}; resolve before setup`);
-   if(!r)r=await g.roles.create({name,permissions:[],...(color?{color:color}:{}),reason:'VOLTRA cosmetic self-role panel'});
+   if(!r)r=await g.roles.create({name:displayName,permissions:[],...(color?{color:color}:{}),reason:'VOLTRA cosmetic self-role panel'});
+   if(r.name!==displayName)r=await r.setName(displayName,'VOLTRA cosmetic role emoji update');
    roles.set(key,r.id);
   }
   // One message per category keeps each button row directly beneath its heading.
