@@ -26,11 +26,11 @@ export function selfRoles(client){
   // One message per category keeps each button row directly beneath its heading.
   const markers=Array.from({length:6},(_,i)=>`VOLTRA • Identity panel v3 • ${i}`);
   const colors=[0xe8a0cc,0x83b7dc,0xb68ae8,0xe0b878,0x9acbb2];
-  const intro=new EmbedBuilder().setColor(0xb68ae8).setTitle('⚡ V O L T R A').setDescription('**Define your identity.**\n\nYour identity. Your crew. Your vibe.\n\nPersonalize your profile by selecting the roles below.\nSelect again to remove a role.').setFooter({text:markers[0]});
+  const intro=new EmbedBuilder().setColor(0xb68ae8).setTitle('⚡ V O L T R A').setDescription('**Define your identity.**\n\nYour identity. Your crew. Your vibe.\n\nPersonalize your profile by selecting the roles below.\nSelect again to remove a role.');
   const payloads=[{embeds:[intro],components:[],allowedMentions:{parse:[]}},...groups.map((group,i)=>{
    const embed=new EmbedBuilder().setColor(colors[i]).setTitle(group.title)
     .setDescription(group.desc+'\n\n'+(group.single?'*Choose one role.*':'*Choose any that fit.*'))
-    .setFooter({text:markers[i+1]});
+    ;
    const components=[new ActionRowBuilder().addComponents(group.items.map(([k,e,n])=>new ButtonBuilder().setCustomId('voltra-role:'+k).setEmoji(e).setLabel(n).setStyle(ButtonStyle.Secondary)))];
    return {embeds:[embed],components,allowedMentions:{parse:[]}};
   })];
@@ -38,7 +38,8 @@ export function selfRoles(client){
   do {const page=await channel.messages.fetch({limit:100,...(before?{before}:{})});
    for(const m of page.values())if(m.author.id===client.user.id){
     if(m.embeds.some(e=>e.footer?.text===marker||/^VOLTRA • Identity panel v2 • [1-5]$/.test(e.footer?.text||'')))old.push(m);
-    const index=markers.findIndex(mark=>m.embeds.some(e=>e.footer?.text===mark));
+    let index=markers.findIndex(mark=>m.embeds.some(e=>e.footer?.text===mark));
+    if(index<0)index=payloads.findIndex(p=>m.embeds[0]?.title===p.embeds[0].data.title&&(p.components.length?m.components.some(row=>row.components.some(c=>c.customId?.startsWith("voltra-role:"))):m.embeds[0]?.description?.includes("Define your identity.")));
     if(index>=0){if(existing.has(index))duplicates.push(m);else existing.set(index,m);}
    }
    if(page.size<100)break;before=page.last().id;
