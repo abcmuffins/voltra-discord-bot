@@ -1,0 +1,26 @@
+import {Events,PermissionFlagsBits as P} from 'discord.js';
+export function inviteManager(client,db){
+ const queues=new Map(), snapshots=new Map();
+ const state=g=>db.guild(g.id).inviteManager??={active:false,epoch:0,links:{},joins:[],blocked:[],archives:[],resets:{}};
+ const serial=(g,fn)=>{const p=(queues.get(g.id)||Promise.resolve()).catch(()=>{}).then(fn);queues.set(g.id,p);return p};
+ const fetch=async g=>new Map((await g.invites.fetch()).map(i=>[i.code,i.uses??0]));
+ const counts=s=>{const out={};for(const j of s.joins)if(j.epoch===s.epoch&&j.valid&&!j.left&&j.at>(s.resets[j.owner]||0))out[j.owner]=(out[j.owner]||0)+1;return Object.entries(out).sort((a,b)=>b[1]-a[1])};
+ const revoke=async(g,s,owner)=>{let failed=0;for(const [code,l] of Object.entries(s.links))if(!l.revoked&&(!owner||l.owner===owner)){try{await g.invites.delete(code,'VOLTRA giveaway ended or access revoked');l.revoked=true}catch(e){if(e.code===10006)l.revoked=true;else failed++}}db.save();return failed};
+ const refresh=g=>serial(g,async()=>{snapshots.set(g.id,await fetch(g))}).catch(e=>console.error('Invite snapshot',e.message));
+ client.once(Events.ClientReady,()=>{for(const g of client.guilds.cache.values())void refresh(g)});
+ client.on(Events.GuildCreate,refresh);client.on(Events.InviteCreate,i=>{if(i.guild)void refresh(i.guild)});client.on(Events.InviteDelete,i=>{if(i.guild)void refresh(i.guild)});
+ client.on(Events.GuildMemberAdd,m=>{void serial(m.guild,async()=>{const s=state(m.guild),prev=snapshots.get(m.guild.id),next=await fetch(m.guild);snapshots.set(m.guild.id,next);if(!s.active)return;const changes=prev?[...next].filter(([c,n])=>n>(prev.get(c)??0)):[];const unique=changes.length===1&&changes[0][1]-(prev.get(changes[0][0])??0)===1;const link=unique?s.links[changes[0][0]]:null;const duplicate=s.joins.some(j=>j.member===m.id);const valid=!!link&&!link.revoked&&link.epoch===s.epoch&&!m.user.bot&&!duplicate&&link.owner!==m.id&&Date.now()-m.user.createdTimestamp>=7*86400000;s.joins.push({epoch:s.epoch,member:m.id,owner:link?.owner??null,at:Date.now(),valid,reason:valid?'qualified':!link?'unattributed':duplicate?'rejoin':'ineligible'});db.save()}).catch(e=>console.error('Invite join',e.message))});
+ client.on(Events.GuildMemberRemove,m=>{void serial(m.guild,()=>{const s=state(m.guild);for(const j of s.joins)if(j.member===m.id&&j.epoch===s.epoch)j.left=true;db.save()})});
+ return (g,m,arg,ch)=>serial(g,async()=>{const s=state(g),[op='me',target]=arg.trim().split(/\s+/),id=target?.replace(/[<@!>]/g,'');const admin=m.permissions.has(P.Administrator);const requireAdmin=()=>{if(!admin)throw Error('Administrator required')};
+ if(op==='me')return `Your valid giveaway invites: ${counts(s).find(([u])=>u===m.id)?.[1]??0}\nCampaign: ${s.active?'active':'inactive'}\nUse /v invites args:link to get your personal link.`;
+ if(op==='leaderboard')return '⚡ VOLTRA invite leaderboard\n'+(counts(s).slice(0,20).map(([u,n],i)=>`${i+1}. <@${u}> — ${n}`).join('\n')||'No qualified invites yet');
+ if(op==='link'){if(!s.active||s.blocked.includes(m.id)||m.user.bot)throw Error('Invite access unavailable');const existing=Object.entries(s.links).find(([c,l])=>l.owner===m.id&&l.epoch===s.epoch&&!l.revoked);if(existing)return `https://discord.gg/${existing[0]}`;const channel=await g.channels.fetch(s.channel);const invite=await channel.createInvite({maxAge:0,maxUses:0,unique:true,reason:'VOLTRA giveaway personal link'});s.links[invite.code]={owner:m.id,epoch:s.epoch,revoked:false};db.save();snapshots.set(g.id,await fetch(g));return `Your personal giveaway link: ${invite.url}`;}
+ requireAdmin();
+ if(op==='start'){if(s.active)throw Error('End the current campaign first');if(!id)throw Error('Provide the welcome channel ID');const channel=await g.channels.fetch(id);if(!channel?.isTextBased()||!channel.createInvite)throw Error('Choose a server text channel');snapshots.set(g.id,await fetch(g));s.epoch++;s.active=true;s.channel=id;s.resets={};s.blocked=[];db.save();return 'Giveaway started. Members use /v invites args:link.';}
+ if(op==='end'){s.active=false;s.archives.push({epoch:s.epoch,ended:Date.now(),rankings:counts(s)});db.save();const failed=await revoke(g,s);return `Giveaway ended. Rankings saved. Link revocation failures: ${failed}.`;}
+ if(op==='revoke'||op==='allow'){if(!id||!/^\d{17,20}$/.test(id))throw Error('Provide member ID');if(op==='allow'){s.blocked=s.blocked.filter(u=>u!==id);db.save();return 'Campaign link access restored.'}s.blocked=[...new Set([...s.blocked,id])];db.save();return `Campaign link access revoked. Link deletion failures: ${await revoke(g,s,id)}.`;}
+ if(op==='reset'){if(id==='all'){if(s.active)throw Error('End giveaway before resetting all counters');s.epoch++;s.resets={};db.save();return 'Counters reset. Historical records retained.'}if(!id||!/^\d{17,20}$/.test(id))throw Error('Provide member ID or all');s.resets[id]=Date.now();db.save();return 'Member campaign counter reset.';}
+ if(op==='status')return `Campaign ${s.active?'active':'inactive'} | Qualified ${counts(s).reduce((n,x)=>n+x[1],0)} | Unqualified ${s.joins.filter(j=>j.epoch===s.epoch&&!j.valid).length} | Lifetime recorded joins ${s.joins.length}`;
+ return 'Actions: start CHANNEL_ID, end, status, leaderboard, link, me, revoke USER_ID, allow USER_ID, reset USER_ID, reset all';
+ });
+}
