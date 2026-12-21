@@ -5,3 +5,6 @@ export async function round(){const {markets}=await get('/markets',{series_ticke
 export function price(t,side){const d=t[side+'_price_dollars'];const c=t[side+'_price'];return d!=null?Number(d)*100:c!=null?Number(c):NaN}
 export async function scalpHit(c,fetcher=fetch){let cursor;do{const p=await get('/markets/trades',{ticker:c.market,min_ts:Math.floor(c.created/1000),max_ts:Math.floor(c.close/1000),limit:1000,cursor},fetcher);for(const t of p.trades??[]){const at=Date.parse(t.created_time);if(at>c.created&&at<=c.close&&price(t,c.direction)>=c.target)return true}cursor=p.cursor}while(cursor);return false}
 export async function search(series){if(!/^[A-Z0-9_-]+$/i.test(series))throw Error('Provide a Kalshi series ticker');return (await get('/markets',{series_ticker:series,status:'open',limit:100})).markets}
+
+export function quote(m,side,type){const d=m[side+'_'+type+'_dollars'],v=d!=null?Number(d)*100:Number(m[side+'_'+type]);return Number.isFinite(v)&&v>0&&v<=100?Math.round(v*100)/100:null}
+export function returnTarget(entry,pct){if(!Number.isFinite(entry)||entry<=0||entry>100||!Number.isInteger(pct)||pct<0||pct>100||pct%5)throw Error('Invalid entry or target');const exit=Math.ceil(entry*(100+pct)/100-1e-9);if(exit>100)throw Error('Target exceeds maximum contract payout');return exit}
