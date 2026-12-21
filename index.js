@@ -11,7 +11,7 @@ import {store,call,settle,stats} from './core.js';
 import {market,round,scalpHit,search} from './kalshi.js';
 import {polyMarket,polyRound} from './poly.js';
 import {randomInt} from 'node:crypto';
-const db=store('voltra-data.json'),client=new Client({intents:[I.Guilds,I.GuildMembers,I.GuildMessages,I.MessageContent,I.GuildVoiceStates,I.GuildInvites,I.GuildModeration]});
+const db=store(process.env.DATA_FILE || 'voltra-data.json'),client=new Client({intents:[I.Guilds,I.GuildMembers,I.GuildMessages,I.MessageContent,I.GuildVoiceStates,I.GuildInvites,I.GuildModeration]});
 const inviteRun=inviteManager(client,db);
 const handleSelfRole=selfRoles(client);
 const handleRules=rulesGate(client,db);
